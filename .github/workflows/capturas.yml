@@ -1,0 +1,67 @@
+# Compila la app, la abre en un iPhone simulado de la Mac de GitHub y toma capturas reales.
+# Se ejecuta a mano: Actions -> Capturas -> Run workflow. Las imágenes quedan en "Artifacts".
+name: Capturas
+
+on:
+  workflow_dispatch:
+
+jobs:
+  capturas:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compilar para el simulador
+        run: |
+          xcodebuild build \
+            -project BibliotecaApp.xcodeproj \
+            -scheme BibliotecaApp \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Abrir el simulador
+        run: |
+          UDID=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | test("iOS")) | .value[] | select(.name | startswith("iPhone"))] | (map(select(.name == "iPhone 16 Pro")) + .)[0].udid')
+          echo "Simulador: $UDID"
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularMode active --cellularBars 4 --wifiBars 3
+
+      - name: Instalar la app
+        run: |
+          APP=build/Build/Products/Debug-iphonesimulator/BibliotecaApp.app
+          BID=$(plutil -extract CFBundleIdentifier raw "$APP/Info.plist")
+          echo "BID=$BID" >> "$GITHUB_ENV"
+          xcrun simctl install "$UDID" "$APP"
+
+      - name: Tomar capturas
+        run: |
+          mkdir -p capturas
+          shot() { xcrun simctl io "$UDID" screenshot "capturas/$1.png"; }
+
+          # Primer arranque (calienta el simulador y crea la base de datos)
+          xcrun simctl launch "$UDID" "$BID"; sleep 5; xcrun simctl terminate "$UDID" "$BID"
+
+          # 1 y 2: cargando y catálogo
+          xcrun simctl launch "$UDID" "$BID"
+          sleep 1; shot 1-cargando
+          sleep 5; shot 2-catalogo
+          xcrun simctl terminate "$UDID" "$BID"
+
+          # 3: error (el interruptor «Simular error» arranca activado)
+          xcrun simctl launch "$UDID" "$BID" -simulateError YES
+          sleep 5; shot 3-error
+          xcrun simctl terminate "$UDID" "$BID"
+
+          # 4: Mis lecturas con dos lecturas de ejemplo
+          xcrun simctl launch "$UDID" "$BID" -startTab 1 -seedReadings YES
+          sleep 4; shot 4-mis-lecturas
+          xcrun simctl terminate "$UDID" "$BID"
+
+      - name: Guardar capturas
+        uses: actions/upload-artifact@v4
+        with:
+          name: capturas
+          path: capturas/*.png
