@@ -44,6 +44,11 @@ jobs:
           # Primer arranque (calienta el simulador y crea la base de datos)
           xcrun simctl launch "$UDID" "$BID"; sleep 5; xcrun simctl terminate "$UDID" "$BID"
 
+          # 0: bienvenida
+          xcrun simctl launch "$UDID" "$BID" -showWelcome YES
+          sleep 3; shot 0-bienvenida
+          xcrun simctl terminate "$UDID" "$BID"
+
           # 1 y 2: cargando y catálogo
           xcrun simctl launch "$UDID" "$BID"
           sleep 1; shot 1-cargando
